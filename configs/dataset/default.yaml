@@ -1,0 +1,30 @@
+# Default configuration of the DHDrift dataset, version 1.0.0
+defaults:
+  - expansion@scenarios.expansion
+  - nightsetback@scenarios.nightsetback
+  - refurbishment@scenarios.refurbishment
+  - _self_
+
+n_runs: 100  # Number of realizations per scenario and severity
+
+# Share of buildings that are affected by the drift
+severities:
+  l: 0.25
+  m: 0.5
+  h: 1.0
+
+# Set of buildings that form the district at the start of all series
+base_building_set: base
+
+# Directories with building profiles in the raw data and their suffix in the dataset
+building_sets:
+  # Buildings of the initial district (IDs 0-31)
+  base: base
+  base_refurbishment: ref
+  base_night_setback: ns
+  base_refurbishment_night_setback: ref_ns
+  # Buildings of the grid expansion (IDs 32-63)
+  expansion: exp
+  expansion_refurbishment: exp_ref
+  expansion_night_setback: exp_ns
+  expansion_refurbishment_night_setback: exp_ref_ns

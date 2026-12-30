@@ -1,13 +1,14 @@
 # Night setback scenario configuration
 scenario_type: nightsetback
+scenario_id: ns  # Prefix of the file names in the dataset
 
-# Percentage of buildings to apply night setback to
-percentage: 0.5
+# Directory with the profiles after the change
+building_set: base_night_setback
 
 # Apply change to all selected buildings at once
 simultaneous_change: false
 
-# Monthly weights for change injection
+# Monthly weights for change injection (equal, as the change is independent of the season)
 month_weights:
   1: 1.0
   2: 1.0

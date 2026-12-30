@@ -2,25 +2,20 @@
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit
 from omegaconf import DictConfig
-from typing import Optional
+from scipy.special import expit
 
 
 class TransitionHandler:
     """Handle transitions between building states."""
 
-    def __init__(self, cfg: DictConfig):
-        self.cfg = cfg
+    def __init__(self, scenario_cfg: DictConfig):
+        self.scenario_cfg = scenario_cfg
 
     def apply_transition(self, old_series: pd.Series, new_series: pd.Series,
-                         change_point: int, transition_days: Optional[int] = None) -> pd.Series:
+                         change_point: int, transition_days: int) -> pd.Series:
         """Apply transition between old and new building state."""
-        transition_type = self.cfg.drift.transition.type
-        if transition_days is None:
-            transition_days = self.cfg.drift.transition.get('default_days', 30)
-
-        result = old_series.copy()
+        transition_type = self.scenario_cfg.transition.type
         transition_hours = transition_days * 24
 
         if transition_type == "linear":

@@ -10,35 +10,29 @@ hydra:
 
 # General settings
 random_seed: 42
-n_runs: 100  # Number of variations to generate
-years: 5
+
+# Weather data used for the dataset: "latest" or the experiment_id of a weather run
+weather_run: latest
+
+# Simulated period of the building profiles and the weather data
 start_timestamp: "2020-01-01 00:00:00+00:00"
 end_timestamp: "2024-12-31 00:00:00+00:00"
 time_resolution: "h"
 
-# Data aggregation
-use_total_demand: true  # Sum DHW and heating
-save_metadata: true
+# Last timestamp of the published heat load series, labels and weather data
+published_end_timestamp: "2023-12-31 23:00:00+00:00"
 
-# Data paths
+# Data paths. Each run creates a subdirectory with its experiment_id in weather_dir or
+# dataset_dir, which has the same name as the log directory of the run.
 data:
-  input_dir: ../data/heat/input
-  output_dir: ../data/heat/output
-  meta_dir: ../data/heat/input/meta
-
-  # Subfolder names
-  initial_dir: initial
-  initial_retrofit_dir: initial_retrofit
-  initial_nightsetback_dir: initial_nightsetback
-  expansion_dir: expansion
-
-  expansion_retrofit_dir: expansion_retrofit  # For future use
-
-output_subdir: null
+  raw_dir: ../data/_00_raw
+  meta_dir: ../data/_00_raw/meta
+  raw_weather_dir: ../data/_00_raw/weather
+  weather_dir: ../data/_01a_weather
+  dataset_dir: ../data/_01b_dataset
 
 defaults:
   - _self_
-  - drift: expansion
-  - feature_engineering: temp_specific
-  - noise: gaussian_ns_h
+  - weather: default
+  - dataset: default
   - override hydra/job_logging: custom

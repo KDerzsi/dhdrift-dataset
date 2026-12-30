@@ -1,242 +1,185 @@
-"""Generate concept drift datasets for district heating systems."""
+"""Generate the DHDrift concept drift dataset for district heating systems."""
 
 import logging
-from pathlib import Path
-from typing import Dict, List
-import os
+from typing import Dict, Tuple
+
 import hydra
-from omegaconf import DictConfig, OmegaConf
-from hydra.core.hydra_config import HydraConfig
-from hydra.types import RunMode
-import pandas as pd
 import numpy as np
+import pandas as pd
+from omegaconf import DictConfig
 
 from utils.data_loader import DataLoader
+from utils.dataset_formatter import DatasetFormatter
 from utils.drift_generator import DriftGenerator
 from utils.drift_transitions import TransitionHandler
+from utils.run_directory import create_run_directory, find_weather_file
+
 
 @hydra.main(config_path="../configs", config_name="main", version_base=None)
-def generate_drift_datasets(cfg: DictConfig):
-    """Main function to generate concept drift datasets."""
+def generate_dataset(cfg: DictConfig):
+    """Main function to generate the concept drift dataset."""
 
-    hydra_cfg = HydraConfig.get()
-    experiment_id = Path(hydra_cfg.sweep.dir).name
-
-    if hydra_cfg.mode == RunMode.MULTIRUN:
-        job_subdir_name = f"{hydra_cfg.job.num}_{hydra_cfg.job.override_dirname}"
-        output_subdir = Path(experiment_id) / job_subdir_name
-    else:
-        output_subdir = experiment_id
-
-    # Add this unique name to the main configuration object at runtime.
-    OmegaConf.update(cfg, "output_subdir", output_subdir)
-
-    # Log configuration
     logging.info("Starting concept drift dataset generation")
-    logging.info(f"Drift scenario: {cfg.drift.scenario_type}")
-    logging.info(f"Output directory: {cfg.data.output_dir}/{cfg.output_subdir}")
 
-    # Set random seed
-    np.random.seed(cfg.random_seed)
+    # Find the weather data first, so that no output directory is created without it
+    weather_file = find_weather_file(cfg)
+    logging.info(f"Weather data: {weather_file}")
+
+    # Create output directory
+    output_dir = create_run_directory(cfg.data.dataset_dir)
+    logging.info(f"Output directory: {output_dir}")
 
     # Initialize components
     data_loader = DataLoader(cfg)
-    drift_generator = DriftGenerator(cfg)
-    transition_handler = TransitionHandler(cfg)
+    formatter = DatasetFormatter(cfg, output_dir)
 
-    # Create output directory
-    output_dir = Path(cfg.data.output_dir) / cfg.output_subdir
-    output_dir.mkdir(parents=True, exist_ok=True)
+    # Load time series and metadata of all building sets
+    logging.info("Loading building data...")
+    building_sets = cfg.dataset.building_sets
+    building_meta = {name: data_loader.load_metadata(name) for name in building_sets}
+    building_data = {name: data_loader.load_building_data(name) for name in building_sets}
 
-    # Load metadata for all building sets
-    logging.info("Loading building metadata...")
-    initial_meta = data_loader.load_metadata("initial")
-    initial_retrofit_meta = data_loader.load_metadata("initial_retrofit")
-    expansion_meta = data_loader.load_metadata("expansion")
+    # Generate supplementary data
+    logging.info("Creating supplementary data...")
+    for name, id_suffix in building_sets.items():
+        formatter.save_single_building_profiles(building_data[name], id_suffix)
+    formatter.save_building_attributes(
+        {name: list(data) for name, data in building_data.items()}, building_meta
+    )
 
-    logging.info(f"Initial buildings: {len(initial_meta)}")
-    logging.info(f"Expansion buildings: {len(expansion_meta)}")
-
-    # Load initial building data
-    logging.info("Loading initial building time series...")
-    initial_data = data_loader.load_building_data(cfg.data.initial_dir)
-    logging.info(f"Loaded time series for {len(initial_data)} initial buildings")
+    # Sum DHW and heating
+    demand_data = {name: data_loader.get_total_demand(data) for name, data in building_data.items()}
 
     # Generate base scenario (no drift)
     logging.info("Creating base scenario...")
-    base_scenario = drift_generator.create_base_scenario(initial_data)
-    drift_generator.save_dataset("base_scenario", base_scenario, {
-        "type": "no_drift",
-        "n_buildings": len(initial_data)
-    })
+    base_set = cfg.dataset.base_building_set
+    base_data = demand_data[base_set]
+    base_scenario = DriftGenerator.create_base_scenario(base_data)
+    base_metadata = {"type": "no_drift", "n_buildings": len(base_data)}
+    formatter.save_scenario(
+        "baseline", "baseline", base_scenario, base_metadata, building_sets[base_set]
+    )
 
     # Generate drift scenarios
-    for run in range(cfg.n_runs):
-        if cfg.n_runs > 1:
-            logging.info(f"\nGenerating run {run + 1}/{cfg.n_runs}")
-            # Update random seed for this run
+    for scenario_cfg in cfg.dataset.scenarios.values():
+        generate_drift_scenario(
+            cfg, scenario_cfg, formatter, base_data, building_meta[base_set],
+            demand_data[scenario_cfg.building_set]
+        )
+
+    formatter.save_labels()
+    formatter.save_weather(weather_file)
+
+    logging.info(f"Dataset generation complete. Results saved to: {output_dir}")
+
+
+def generate_drift_scenario(cfg: DictConfig, scenario_cfg: DictConfig,
+                            formatter: DatasetFormatter,
+                            base_data: Dict[str, pd.Series],
+                            base_meta: pd.DataFrame,
+                            changed_data: Dict[str, pd.Series]):
+    """Generate all severities and runs of a drift scenario."""
+
+    drift_generator = DriftGenerator(cfg, scenario_cfg)
+    scenario_type = scenario_cfg.scenario_type
+
+    # New buildings keep the suffix of their building set, changed buildings are part of the base
+    id_set = scenario_cfg.building_set if scenario_type == "expansion" else cfg.dataset.base_building_set
+    id_suffix = cfg.dataset.building_sets[id_set]
+
+    for severity, percentage in cfg.dataset.severities.items():
+        scenario_id = f"{scenario_cfg.scenario_id}_{severity}"
+
+        for run in range(cfg.dataset.n_runs):
+            logging.info(f"Generating {scenario_id}, run {run + 1}/{cfg.dataset.n_runs}")
+
+            # The same seed is used for a run in all scenarios and severities
             np.random.seed(cfg.random_seed + run)
 
-        if cfg.drift.scenario_type == "refurbishment":
-            generate_refurbishment_scenario(
-                cfg, run, data_loader, drift_generator,
-                transition_handler, initial_data, initial_meta
-            )
-        elif cfg.drift.scenario_type == "nightsetback":
-            generate_nightsetback_scenario(
-                cfg, run, data_loader, drift_generator,
-                initial_data, initial_meta
-            )
+            if scenario_type == "expansion":
+                result_data, metadata = generate_expansion_scenario(
+                    drift_generator, base_data, changed_data, percentage
+                )
+            elif scenario_type == "nightsetback":
+                result_data, metadata = generate_nightsetback_scenario(
+                    drift_generator, base_data, changed_data, percentage
+                )
+            elif scenario_type == "refurbishment":
+                result_data, metadata = generate_refurbishment_scenario(
+                    drift_generator, base_data, changed_data, percentage, base_meta
+                )
+            else:
+                raise ValueError(f"Unknown scenario type: {scenario_type}")
 
-        elif cfg.drift.scenario_type == "expansion":
-            generate_expansion_scenario(
-                cfg, run, data_loader, drift_generator,
-                initial_data, expansion_meta
-            )
-        elif cfg.drift.scenario_type == "combined":
-            generate_combined_scenario(
-                cfg, run, data_loader, drift_generator,
-                transition_handler, initial_data, initial_meta, expansion_meta
-            )
-        else:
-            raise ValueError(f"Unknown scenario type: {cfg.drift.scenario_type}")
-
-    logging.info(f"\nDataset generation complete. Results saved to: {output_dir}")
+            name = f"{scenario_id}_{run:02d}"
+            formatter.save_scenario(scenario_id, name, result_data, metadata, id_suffix)
+            formatter.add_labels(name, scenario_cfg.scenario_id, severity, metadata)
 
 
-def generate_refurbishment_scenario(cfg: DictConfig, run: int,
-                                    data_loader: DataLoader,
-                                    drift_generator: DriftGenerator,
-                                    transition_handler: TransitionHandler,
-                                    initial_data: Dict,
-                                    initial_meta: pd.DataFrame):
+def generate_expansion_scenario(drift_generator: DriftGenerator,
+                                base_data: Dict[str, pd.Series],
+                                expansion_data: Dict[str, pd.Series],
+                                percentage: float) -> Tuple[pd.Series, Dict]:
+    """Generate grid expansion scenario by adding new buildings."""
+
+    # Select which expansion buildings to add
+    n_buildings = int(len(expansion_data) * percentage)
+    selected_buildings = np.random.choice(sorted(expansion_data), size=n_buildings, replace=False)
+    selected_expansion_data = {bid: expansion_data[bid] for bid in selected_buildings}
+
+    return drift_generator.apply_grid_expansion(
+        base_data,
+        selected_expansion_data,
+        drift_generator.scenario_cfg.month_weights
+    )
+
+
+def generate_nightsetback_scenario(drift_generator: DriftGenerator,
+                                   base_data: Dict[str, pd.Series],
+                                   nightsetback_data: Dict[str, pd.Series],
+                                   percentage: float) -> Tuple[pd.Series, Dict]:
+    """Generate night setback scenario with building modifications."""
+
+    # Select buildings for night setback using uniform selection
+    selected_buildings = drift_generator.select_buildings_uniformly(list(base_data), percentage)
+
+    return drift_generator.apply_night_setback(
+        base_data,
+        nightsetback_data,
+        selected_buildings,
+        drift_generator.scenario_cfg.month_weights
+    )
+
+
+def generate_refurbishment_scenario(drift_generator: DriftGenerator,
+                                    base_data: Dict[str, pd.Series],
+                                    refurbished_data: Dict[str, pd.Series],
+                                    percentage: float,
+                                    base_meta: pd.DataFrame) -> Tuple[pd.Series, Dict]:
     """Generate refurbishment scenario with building modifications."""
-
-    logging.info("Generating refurbishment scenario...")
-
-    # Load retrofitted building data
-    retrofit_data = data_loader.load_building_data(cfg.data.initial_retrofit_dir)
 
     # Select buildings for refurbishment based on age weighted selection
     selected_buildings = drift_generator.select_buildings_for_refurbishment(
-        list(initial_data.keys()),
-        initial_meta,
-        cfg.drift.percentage
+        list(base_data), base_meta, percentage
     )
-
-    logging.info(f"Selected {len(selected_buildings)} buildings for refurbishment")
 
     # Apply refurbishments with transitions
     result_data, metadata = drift_generator.apply_refurbishments(
-        initial_data,
-        retrofit_data,
+        base_data,
+        refurbished_data,
         selected_buildings,
-        initial_meta,
-        transition_handler,
-        cfg.drift.month_weights
+        base_meta,
+        TransitionHandler(drift_generator.scenario_cfg),
+        drift_generator.scenario_cfg.month_weights
     )
 
     # Add building info to metadata
     metadata['building_info'] = [
-        {
-            'id': bid,
-            'year': initial_meta[initial_meta['id'] == int(bid.split('_')[0])]['year'].iloc[0]
-        }
+        {'id': bid, 'year': drift_generator.get_building_attribute(base_meta, bid, 'year')}
         for bid in selected_buildings
     ]
+    return result_data, metadata
 
-    # Save results
-    scenario_name = f"refurbishment_run{run}" if cfg.n_runs > 1 else "refurbishment_scenario"
-    drift_generator.save_dataset(scenario_name, result_data, metadata)
-
-
-def generate_nightsetback_scenario(cfg, run, data_loader, drift_generator, initial_data, initial_meta):
-    """Generate night setback scenario with building modifications."""
-
-    logging.info("Generating night setback scenario...")
-
-    # Load nightsetback building data
-    nsb_data = data_loader.load_building_data(cfg.data.initial_nightsetback_dir)
-
-    # Select buildings for nightsetback using uniform selection
-    selected_buildings = drift_generator.select_buildings_uniformly(
-        list(initial_data.keys()), cfg.drift.percentage)
-
-    logging.info(f"Selected {len(selected_buildings)} buildings for night setback")
-
-    result_data, metadata = drift_generator.apply_night_setback(
-        initial_data,
-        nsb_data,
-        selected_buildings,
-        cfg.drift.month_weights
-    )
-
-    # Save results
-    scenario_name = f"nightsetback_run{run}" if cfg.n_runs > 1 else "nightsetback_scenario"
-    drift_generator.save_dataset(scenario_name, result_data, metadata)
-
-def generate_expansion_scenario(cfg: DictConfig, run: int,
-                                data_loader: DataLoader,
-                                drift_generator: DriftGenerator,
-                                initial_data: Dict,
-                                expansion_meta: pd.DataFrame):
-    """Generate grid expansion scenario by adding new buildings."""
-
-    logging.info("Generating grid expansion scenario...")
-
-    # Load expansion building data
-    expansion_data = data_loader.load_building_data(cfg.data.expansion_dir)
-
-    # Select which expansion buildings to add
-    n_buildings = int(len(expansion_data) * cfg.drift.percentage)
-    expansion_keys = sorted(list(expansion_data.keys()))
-    selected_buildings = np.random.choice(expansion_keys, size=n_buildings, replace=False)
-    selected_expansion_data = {k: expansion_data[k] for k in selected_buildings}
-
-    logging.info(f"Adding {len(selected_expansion_data)} new buildings to the grid")
-
-    # Apply grid expansion
-    result_data, metadata = drift_generator.apply_grid_expansion(
-        initial_data,
-        selected_expansion_data,
-        cfg.drift.month_weights
-    )
-
-    # Save results
-    scenario_name = f"expansion_run{run}" if cfg.n_runs > 1 else "expansion_scenario"
-    drift_generator.save_dataset(scenario_name, result_data, metadata)
-
-
-def generate_combined_scenario(cfg: DictConfig, run: int,
-                               data_loader: DataLoader,
-                               drift_generator: DriftGenerator,
-                               transition_handler: TransitionHandler,
-                               initial_data: Dict,
-                               initial_meta: pd.DataFrame,
-                               expansion_meta: pd.DataFrame):
-    """Generate combined scenario."""
-
-    logging.info("Generating combined  scenario...")
-
-    # Load retrofit, nightsetback and expansion data
-    retrofit_data = data_loader.load_building_data(cfg.data.initial_retrofit_dir)
-    expansion_data = data_loader.load_building_data(cfg.data.expansion_dir)
-    nsb_data = data_loader.load_building_data(cfg.data.initial_nightsetback_dir)
-
-    # Apply both drift types
-    result_data, metadata = drift_generator.apply_combined_drift(
-        initial_data,
-        retrofit_data,
-        expansion_data,
-        nsb_data,
-        initial_meta,
-        transition_handler,
-        cfg.drift  # Pass full drift config
-    )
-
-    # Save results
-    scenario_name = f"combined_run{run}" if cfg.n_runs > 1 else "combined_scenario"
-    drift_generator.save_dataset(scenario_name, result_data, metadata)
 
 if __name__ == "__main__":
-    generate_drift_datasets()
+    generate_dataset()

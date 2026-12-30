@@ -1,0 +1,29 @@
+# Grid expansion scenario configuration
+scenario_type: expansion
+scenario_id: exp  # Prefix of the file names in the dataset
+
+# Directory with the profiles of the new buildings
+building_set: expansion
+
+# Apply expansion at a single, randomized timestep
+simultaneous_change: true
+
+# Monthly weights for new connections
+# Source: Statistisches Bundesamt (Destatis), Monatsbericht im Bauhauptgewerbe,
+# table 44111-0004 (GENESIS-Online), hours worked ("Geleistete Arbeitsstunden") in the
+# construction of buildings ("Bau von Gebäuden", WZ 2008), Germany, companies with 20 or
+# more employees, original values. Average share of each month in the annual total,
+# complete years 2009-2024.
+month_weights:
+  1: 0.0566  # Januar
+  2: 0.0643  # Februar
+  3: 0.0849  # März
+  4: 0.0886  # April
+  5: 0.0885  # Mai
+  6: 0.0916  # Juni
+  7: 0.0946  # Juli
+  8: 0.0853  # August
+  9: 0.0945  # September
+  10: 0.0946 # Oktober
+  11: 0.0937 # November
+  12: 0.0628 # Dezember

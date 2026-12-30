@@ -1,8 +1,9 @@
 # Refurbishment scenario configuration
 scenario_type: refurbishment
+scenario_id: ref  # Prefix of the file names in the dataset
 
-# Percentage of buildings to refurbish
-percentage: 0.3
+# Directory with the profiles after the change
+building_set: base_refurbishment
 
 # Apply all refurbishments at a single, randomized timestep (default: false)
 simultaneous_change: false
@@ -19,7 +20,12 @@ transition:
   # Fallback duration for buildings whose construction year is not in the map
   default_days: 30
 
-# Monthly weights for change injection (higher in summer)
+# Monthly weights for change injection (lower in winter)
+# Source: Statistisches Bundesamt (Destatis), Monatsbericht im Bauhauptgewerbe,
+# table 44111-0004 (GENESIS-Online), hours worked ("Geleistete Arbeitsstunden") in the
+# construction of buildings ("Bau von Gebäuden", WZ 2008), Germany, companies with 20 or
+# more employees, original values. Average share of each month in the annual total,
+# complete years 2009-2024.
 month_weights:
   1: 0.0566  # Januar
   2: 0.0643  # Februar

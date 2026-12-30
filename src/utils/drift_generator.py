@@ -1,9 +1,7 @@
 """Drift generation utilities."""
 
-import json
 import logging
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -13,28 +11,21 @@ from omegaconf import DictConfig
 class DriftGenerator:
     """Generate concept drift in district heating datasets."""
 
-    def __init__(self, cfg: DictConfig):
+    def __init__(self, cfg: DictConfig, scenario_cfg: DictConfig):
         self.cfg = cfg
-        self.output_dir = Path(cfg.data.output_dir) / cfg.output_subdir
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.scenario_cfg = scenario_cfg
 
-    def create_base_scenario(self, building_data: Dict[str, pd.Series]) -> pd.Series:
+    @classmethod
+    def create_base_scenario(cls, building_data: Dict[str, pd.Series]) -> pd.Series:
         """Create base scenario without concept drift."""
-        aggregated = self._aggregate_timeseries(building_data)
+        aggregated = cls._aggregate_timeseries(building_data)
         logging.info(f"Base scenario created with {len(aggregated)} timesteps")
         return aggregated
 
-    def _aggregate_timeseries(self, building_dict: Dict[str, Any]) -> pd.Series:
+    @staticmethod
+    def _aggregate_timeseries(building_dict: Dict[str, pd.Series]) -> pd.Series:
         """Aggregate all building time series into district heating demand."""
-        all_series = []
-
-        for building_id, data in building_dict.items():
-            if isinstance(data, dict):  # If dhw and heating are separate
-                series = data['dhw'] + data['heating']
-            else:
-                series = data
-
-            all_series.append(series)
+        all_series = list(building_dict.values())
 
         # Align all series and sum
         if not all_series:
@@ -44,26 +35,21 @@ class DriftGenerator:
         aggregated = pd.concat(all_series, axis=1).sum(axis=1)
         return aggregated
 
+    @staticmethod
+    def get_building_attribute(metadata: pd.DataFrame, building_id: str, attribute: str) -> Any:
+        """Get an attribute of a building from the metadata."""
+        numeric_id = int(building_id.split('_')[0])  # e.g., "0_MFH" -> 0
+        return metadata.loc[metadata['id'] == numeric_id, attribute].iloc[0]
+
     def select_buildings_for_refurbishment(self, building_ids: List[str],
                                            metadata: pd.DataFrame,
                                            percentage: float) -> List[str]:
         """Select buildings for refurbishment weighted by age."""
-        ages = []
-
-        for bid in building_ids:
-            # Extract numeric ID from building name (e.g., "0_MFH" -> 0)
-            try:
-                numeric_id = int(bid.split('_')[0])
-                age_info = metadata[metadata['id'] == numeric_id]
-                if not age_info.empty:
-                    ages.append(age_info['age'].iloc[0])
-                else:
-                    ages.append(50)  # Default age
-            except:
-                ages.append(50)
+        ages = np.array([
+            self.get_building_attribute(metadata, bid, 'age') for bid in building_ids
+        ])
 
         # Weight selection by age (older buildings more likely)
-        ages = np.array(ages)
         weights = ages / ages.sum()
 
         n_refurb = max(1, int(len(building_ids) * percentage))
@@ -75,11 +61,6 @@ class DriftGenerator:
     def select_buildings_uniformly(self, building_ids: List[str], percentage: float) -> List[str]:
         """Select buildings for modification with uniform probability."""
         n_select = max(1, int(len(building_ids) * percentage))
-
-        # Ensure not more buildings are selected than available
-        if n_select > len(building_ids):
-            n_select = len(building_ids)
-
         selected = np.random.choice(building_ids, size=n_select, replace=False)
         return selected.tolist()
 
@@ -117,7 +98,7 @@ class DriftGenerator:
         result_data = initial_data.copy()
         data_index = next(iter(initial_data.values())).index
 
-        transition_cfg = self.cfg.drift.transition
+        transition_cfg = self.scenario_cfg.transition
         days_map = {item['year']: item['duration'] for item in transition_cfg.get('days_map', [])}
         default_days = transition_cfg.get('default_days', 30)
 
@@ -131,7 +112,7 @@ class DriftGenerator:
         }
 
         # Check for simultaneous change flag
-        simultaneous = self.cfg.drift.get('simultaneous_change', False)
+        simultaneous = self.scenario_cfg.get('simultaneous_change', False)
         single_change_point = None
         if simultaneous:
             single_change_point = self._get_weighted_change_point(month_weights)
@@ -139,22 +120,11 @@ class DriftGenerator:
             logging.info(f"Applying all refurbishments at single timestep: {change_ts}")
 
         for building_id in selected_buildings:
-            if building_id not in retrofit_data:
-                logging.warning(f"No retrofit data for building {building_id}")
-                continue
-
             change_point = single_change_point if simultaneous else self._get_weighted_change_point(month_weights)
             change_timestamp = data_index[change_point]
 
             # Determine transition days based on the building's construction year
-            try:
-                numeric_id = int(building_id.split('_')[0])
-                year_info = metadata_df[metadata_df['id'] == numeric_id]
-                construction_year = year_info['year'].iloc[0] if not year_info.empty else None
-            except (ValueError, IndexError):
-                construction_year = None
-                logging.warning(f"Could not determine construction year for {building_id}.")
-
+            construction_year = self.get_building_attribute(metadata_df, building_id, 'year')
             transition_days = days_map.get(construction_year, default_days)
 
             # Apply transition with the specific duration for this building
@@ -171,7 +141,7 @@ class DriftGenerator:
             metadata['change_timestamps'].append(change_timestamp)
             metadata['transition_details'].append({
                 'building_id': building_id,
-                'construction_year': int(construction_year) if construction_year is not None else None,
+                'construction_year': int(construction_year),
                 'transition_days': transition_days
             })
 
@@ -188,19 +158,15 @@ class DriftGenerator:
         result_data = initial_data.copy()
         data_index = next(iter(initial_data.values())).index
         metadata = {
-            'type': 'nightsetbacks', 'affected_buildings': [], 'change_points': [],
+            'type': 'night_setback', 'affected_buildings': [], 'change_points': [],
             'change_timestamps': [], 'transition_type': 'instantaneous'
         }
 
-        simultaneous = self.cfg.drift.get('simultaneous_change', False)
+        simultaneous = self.scenario_cfg.get('simultaneous_change', False)
         single_change_point = self._get_weighted_change_point(month_weights) if simultaneous else None
         if simultaneous: logging.info(f"Applying all night setbacks at single timestep: {data_index[single_change_point]}")
 
         for building_id in selected_buildings:
-            if building_id not in nsb_data:
-                logging.warning(f"No night setback data for building {building_id}")
-                continue
-
             change_point = single_change_point if simultaneous else self._get_weighted_change_point(month_weights)
             change_timestamp = data_index[change_point]
 
@@ -228,7 +194,7 @@ class DriftGenerator:
         }
 
         # Check for simultaneous change flag
-        simultaneous = self.cfg.drift.get('simultaneous_change', False)
+        simultaneous = self.scenario_cfg.get('simultaneous_change', False)
 
         single_connection_point = None
         if simultaneous:
@@ -259,119 +225,3 @@ class DriftGenerator:
 
         aggregated = self._aggregate_timeseries(result_data)
         return aggregated, metadata
-
-    def apply_combined_drift(self, initial_data: Dict, retrofit_data: Dict,
-                             expansion_data: Dict, nsb_data: Dict,
-                             initial_meta: pd.DataFrame, transition_handler: Any,
-                             drift_config: DictConfig) -> Tuple[pd.Series, Dict]:
-        """Apply a combination of refurbishment, expansion, and night setback drifts."""
-        result_data = initial_data.copy()
-        data_index = next(iter(initial_data.values())).index
-        metadata = {'type': 'combined', 'refurbishments': {}, 'expansions': {}, 'nightsetbacks': {}}
-
-        # --- 1. Apply Night Setbacks (instantaneous) ---
-        if drift_config.nightsetback.get('apply', False):
-            logging.info("Applying night setbacks in combined mode...")
-            nsb_cfg = drift_config.nightsetback
-            selected_for_nsb = self.select_buildings_uniformly(
-                list(initial_data.keys()), nsb_cfg.percentage)
-
-            simul = nsb_cfg.get('simultaneous_change', False)
-            single_point = self._get_weighted_change_point(drift_config.month_weights) if simul else None
-
-            nsb_meta = {'affected_buildings': [], 'change_points': [], 'change_timestamps': []}
-            for bid in selected_for_nsb:
-                if bid in nsb_data:
-                    cp = single_point if simul else self._get_weighted_change_point(drift_config.month_weights)
-                    # Apply instantaneous change directly to the (potentially already refurbished) data
-                    current_series = result_data[bid].copy()
-                    current_series.iloc[cp:] = nsb_data[bid].iloc[cp:]
-                    result_data[bid] = current_series
-
-                    nsb_meta['affected_buildings'].append(bid)
-                    nsb_meta['change_points'].append(int(cp))
-                    nsb_meta['change_timestamps'].append(data_index[cp])
-            metadata['nightsetbacks'] = nsb_meta
-
-        # --- 2. Apply Refurbishments (with transition) ---
-        if drift_config.refurbishment.get('apply', False):
-            logging.info("Applying refurbishments in combined mode...")
-            refurb_cfg = drift_config.refurbishment
-            selected_for_refurb = self.select_buildings_for_refurbishment(
-                list(initial_data.keys()), initial_meta, refurb_cfg.percentage)
-
-            transition_cfg = refurb_cfg.transition
-            days_map = {item['year']: item['duration'] for item in transition_cfg.get('days_map', [])}
-            default_days = transition_cfg.get('default_days', 30)
-
-            simul = refurb_cfg.get('simultaneous_change', False)
-            single_point = self._get_weighted_change_point(drift_config.month_weights) if simul else None
-
-            refurb_meta = {'affected_buildings': [], 'change_points': [], 'change_timestamps': [], 'transition_details': []}
-            for bid in selected_for_refurb:
-                if bid in retrofit_data:
-                    cp = single_point if simul else self._get_weighted_change_point(drift_config.month_weights)
-
-                try:
-                    numeric_id = int(bid.split('_')[0])
-                    year_info = initial_meta[initial_meta['id'] == numeric_id]
-                    construction_year = year_info['year'].iloc[0] if not year_info.empty else None
-                except (ValueError, IndexError):
-                    construction_year = None
-
-                transition_days = days_map.get(construction_year, default_days)
-
-                result_data[bid] = transition_handler.apply_transition(
-                    result_data[bid], retrofit_data[bid], cp, transition_days=transition_days
-                )
-                refurb_meta['affected_buildings'].append(bid)
-                refurb_meta['change_points'].append(int(cp))
-                refurb_meta['change_timestamps'].append(data_index[cp])
-                refurb_meta['transition_details'].append({
-                    'building_id': bid,
-                    'construction_year': int(construction_year) if construction_year is not None else None,
-                    'transition_days': transition_days
-                })
-
-            metadata['refurbishments'] = refurb_meta
-
-        # --- 3. Apply Expansions (instantaneous) ---
-        if drift_config.expansion.get('apply', False):
-            logging.info("Applying expansions in combined mode...")
-            exp_cfg = drift_config.expansion
-            n_exp = int(len(expansion_data) * exp_cfg.percentage)
-            exp_keys = sorted(list(expansion_data.keys()))
-            selected_exp = np.random.choice(exp_keys, size=n_exp, replace=False)
-
-            simul = exp_cfg.get('simultaneous_change', False)
-            single_point = self._get_weighted_change_point(drift_config.month_weights) if simul else None
-
-            exp_meta = {'new_buildings': [], 'connection_points': [], 'connection_timestamps': []}
-            for bid in selected_exp:
-                cp = single_point if simul else self._get_weighted_change_point(drift_config.month_weights)
-                mod_series = expansion_data[bid].copy()
-                mod_series.iloc[:cp] = 0
-                result_data[bid] = mod_series
-                exp_meta['new_buildings'].append(bid)
-                exp_meta['connection_points'].append(int(cp))
-                exp_meta['connection_timestamps'].append(data_index[cp])
-            metadata['expansions'] = exp_meta
-
-        return self._aggregate_timeseries(result_data), metadata
-
-    def save_dataset(self, scenario_name: str, data: pd.Series, metadata: Dict):
-        """Save dataset and metadata."""
-        # Save time series
-        output_path = self.output_dir / f"{scenario_name}.csv"
-
-        data.name = "heat load"
-
-        data.to_csv(output_path, index=True, index_label="timestamp")
-        logging.info(f"Saved time series to: {output_path}")
-
-        # Save metadata
-        if self.cfg.save_metadata:
-            metadata_path = self.output_dir / f"{scenario_name}_metadata.json"
-            with open(metadata_path, 'w') as f:
-                json.dump(metadata, f, indent=2, default=str)
-            logging.debug(f"Saved metadata to: {metadata_path}")
