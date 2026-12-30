@@ -1,4 +1,11 @@
-/poetry.lock
 /.idea
-/.data
-/.logs
+/logs
+/references
+
+# Generated data
+/data/_01a_weather/*
+/data/_01b_dataset/*
+!.gitkeep
+
+# Python
+__pycache__/
