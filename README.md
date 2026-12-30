@@ -1,133 +1,170 @@
-# pythonProjectTemplate
+# dhdrift-dataset
 
 ## Description
 
-This repository includes a template for a python project with automated project setup capabilities.
+This repository contains the code and input data used to generate
+[DHDrift](https://doi.org/10.5281/zenodo.18128257), a synthetic benchmark dataset
+for concept drift detection in district heating load forecasting.
+
+This release recreates **version 1.0.0** of the dataset, which was used in
+[Derzsi et al. (2026)](https://doi.org/10.1016/j.egyai.2026.100788).
+It contains 901 hourly heat load series of a residential district from 2020 to 2023:
+* 1 baseline series without drift
+* 900 series with concept drift: 3 scenarios (grid expansion, refurbishment, night setback) x 3 severities x 100 realizations
+
+Furthermore, it contains weather data, ground truth labels, metadata for each series, and the heat load profiles of all single buildings.
 
 ## Getting started
 
 ### Prerequisites
 
-To make use of the automated project setup you need to install Python, Make and Poetry on your machine.
+To run the scripts you need to install Python (3.11 to 3.13) and Poetry on your machine.
 
-#### Install Make
+[Poetry](https://python-poetry.org/) is a Python dependency and package management tool. In this project it is used to declare
+Python libraries in the `pyproject.toml`, to resolve package dependencies and to install a virtual environment.
+To install poetry on your machine follow the instructions in the [Poetry documentation](https://python-poetry.org/docs/).
 
-[Make](https://www.gnu.org/software/make/) is a tool developed by the GNU project to control system executables based on programs written into
-a `Makefile` in the project's root directory.
-In this project template it enables the automation of virtual environment- and git-initialization.
+### Installation
 
-On Windows machines the [Make software package](https://community.chocolatey.org/packages/make) can be easily installed with the [Chocolatey](https://chocolatey.org/install)
-software package manager.
+Clone the repository and install the virtual environment in the project's root directory:
 
-#### Install Poetry
+```bash
+git clone https://github.com/KDerzsi/dhdrift-dataset.git
+cd dhdrift-dataset
+git checkout v1.0.0
+poetry install
+```
 
-[Poetry](https://python-poetry.org/) is a Python dependency and package management tool. In this project template it is used to declare
-Python libraries in the `pyproject.toml`, to define tool configurations, to resolve package dependencies
-and to install a virtual environment.
+The package versions in `poetry.lock` are the versions with which version 1.0.0 was created. Other versions can change the results.
 
-To install poetry on your machine follow the instruction in the [Poetry documentation](https://python-poetry.org/docs/).
+### Usage
 
-### Initial project setup
+Run both scripts from the `src` directory in this order:
 
-To set up your project first clone this project template to your local repository.
-Then run the `project_setup` target that is defined in the `Makefile` by executing `make project_setup` in your CLI.
+```bash
+cd src
+poetry run python _01a_generating_weather.py weather.use_stored_download=true
+poetry run python _01b_generating_dataset.py
+```
 
-This command will automatically execute the following steps:
-1) Delete the project template `/.git` directory and the `poetry.lock` file.
-2) Initialize a `/.git` directory in your local repository.
-3) Create and install a virtual environment defined in the `pyproject.toml` using Poetry.
-4) Install and update `pre-commit` hooks.
+Without setting `weather.use_stored_download=true`, the script downloads the current DWD
+data, which can differ from the data used for version 1.0.0.
 
-#### Project setup for template developers
-If you are working on the project template itself, run the `dev_project_setup` target that is defined in the `Makefile`
-by executing `make dev_project_setup` in your CLI as this will leave the original project template `/.git` directory
-untouched.
+| Script | Input | Output |
+|---|---|---|
+| `_01a_generating_weather.py` | Stored or new DWD download | `data/_01a_weather/<experiment_id>` |
+| `_01b_generating_dataset.py` | `data/_00_raw`, `weather.csv` of the latest weather run | `data/_01b_dataset/<experiment_id>` |
 
-## Project template structure
+The `experiment_id` is the start time of the run, for example `2026-12-30_10-46-06`. The logs of the run are saved to `logs/<script>/<experiment_id>`, so outputs and logs have the same name and runs do not overwrite each other.
 
-The structure of this project template is based on the [Cookiecutter Data Science template](https://drivendata.github.io/cookiecutter-data-science/#cookiecutter-data-science).
+On a current desktop computer, the weather script takes about 10 minutes and the dataset script about 20 minutes. The dataset needs 2 GB of disk space.
+
+## Project structure
 
 ```
  ├─ configs                              <- set of .yaml configuration files used by the python package hydra
- │   │                                      for configuration management
- │   └──  main.yaml                       <- main configuration file used in this project template
+ │   │                                      for configuration management
+ │   ├── main.yaml                       <- main configuration file: period, random seed and data paths
+ │   ├── weather/default.yaml            <- weather station, DWD datasets and imputation
+ │   └── dataset                         <- dataset configuration
+ │       ├── default.yaml                <- number of realizations, severities and building sets
+ │       └── expansion.yaml, ...         <- drift scenarios: expansion, nightsetback, refurbishment
  │
- ├─ data                                 <- data storage collects data from data processing steps
+ ├─ data                                 <- data storage, follows the steps of the pipeline
+ │   ├── _00_raw                         <- input data
+ │   │   ├── base, expansion, ...        <- building profiles generated with the districtgenerator
+ │   │   ├── meta                        <- building attributes, one file for each set of profiles
+ │   │   └── weather                     <- original weather files of version 1.0.0 and the DWD download
+ │   ├── _01a_weather                    <- generated weather data, one directory for each run
+ │   └── _01b_dataset                    <- generated dataset, one directory for each run
  │
- ├─ docs                                 <- HTML file based documentation automatically created and
- │                                          updated by a pre-commit hook using the pdock3 python package
  ├─ logs                                 <- logging files automatically created by python package hydra
  │
- ├─ models                               <- trained and serialized models
- │
- ├─ notebooks                            <- jupyter notebooks for early code development and experimentation
- │
- ├─ references                           <- additional explanatory data
- │
- ├─ reporting                            <- descriptive result documentation and visualization
- │                                          created along data processing
- │
  ├─ src                                  <- python module with main source code
- │   │
- │   ├── utils                           <- utility class and function storage
- │   │
- │   ├── dummy.py                        <- dummy script with example hydra configuration
- │   └── __init__.py                     <- __init__.py file
+ │   ├── utils                           <- utility class and function storage
+ │   ├── _01a_generating_weather.py      <- script to generate the weather data
+ │   └── _01b_generating_dataset.py      <- script to generate the dataset
  │
- ├─ .gitignore                           <- .gitignore file
- │
- ├─ .pre-commit-config.yaml              <- definition of pre-commit hooks to be installed
- │
- ├─ Makefile                             <- set of make targets for automation of system executables such as
- │                                           `make project_setup`
- │
+ ├─ poetry.lock                          <- exact versions of all Python packages
  ├─ pyproject.toml                       <- pyproject.toml file for Poetry configuration
- │
- └── README.md                           <- top-level README for developers working with this project template
+ └── README.md                           <- top-level README
 ```
 
-## Project template features
+## Pipeline
 
-This project template includes functional features that allow for some automation of software development processes.
+### Building profiles (`data/_00_raw`)
 
-### Pre-commit hooks
+The profiles of 64 buildings were generated with the [districtgenerator](https://github.com/RWTH-EBC/districtgenerator) (tag [`dhdrift-v1`](https://github.com/RWTH-EBC/districtgenerator/tree/dhdrift-v1)), each in four variants: original, with night setback, refurbished, and refurbished with night setback. The buildings in `base` (IDs 0–31) form the initial district and the buildings in `expansion` (IDs 32–63) are connected later.
 
-[Pre-commit](https://pre-commit.com/) is a Python package that installs git hook scripts that are listed in the `pyproject.toml` file and
-configurated in the `.pre-commit-config.yaml` file. Git hooks get triggered at every commit and are used in this
-project template to enforce best practices in code formatting, perform simple checks on code quality and automate
-various code formatting tasks.
+### Weather data (`_01a_generating_weather.py`)
 
-The provided pre-commit hooks include the following Python packages:
-* [Black](https://black.readthedocs.io/en/stable/): Checks Python code format and automatically reformats code to conform with the Black code style.
-* [Black-jupyter](https://black.readthedocs.io/en/stable/): Variant of Black designed for formatting of Jupyter notebooks.
-* [Ruff](https://beta.ruff.rs/docs/): Checks Python code for coding standards and style guides by a rule set that includes functionalities
-of the following Python packages:
-  * [flake8](https://flake8.pycqa.org/en/latest/): Checks Python code for syntax errors, style violations and potential code quality issues.
-  * [isort](https://pycqa.github.io/isort/): Sorts imports.
-  * [pydocstyle](http://www.pydocstyle.org/en/stable/): Checks docstrings for Google's docstring convention.
-* [Pycln](https://hadialqattan.github.io/pycln/#/): Removes unused and unnecessary imports from Python code.
-* [trailing-whitespace](https://pre-commit.com/hooks.html): Identifies and removes trailing whitespace at the end of code lines.
-* [end-of-file-fixer](https://pre-commit.com/hooks.html): Ensures each file ends with a new line.
-* [mypy](https://mypy-lang.org/): Checks Python code for type related errors.
-* [interrogate](https://interrogate.readthedocs.io/en/latest/#): Checks Python code for docstring documentation.
+The script downloads hourly data of the DWD station 15000 (Aachen-Orsbach) and fills missing values with Random Forest regression. It writes two files:
+* `weather.csv`: temperature and radiation from 2020 to 2023, part of the dataset
+* `weather.txt`: weather input in the TRY format from 2020 to 2024 for the districtgenerator
 
-### Automated HTML documentation with pdoc
+At the end of the script, both files are compared with the originals stored in `data/_00_raw/weather`. 
+DWD can revise its data at any time. 
+To use the stored download of June 2025 instead of a new one, run:
 
-This project template uses the Python package [pdoc](https://pdoc3.github.io/pdoc/) to automatically generate an HTML based documentation from
-the code base's docstrings.
+```bash
+poetry run python _01a_generating_weather.py weather.use_stored_download=true
+```
 
-The documentation process is written as the `docs` target into the `Makefile`and can be manually executed by typing
-`make docs` in your CLI. The resulting HTML files are saved to the `/docs` directory of the project template's
-structure.
+### Dataset (`_01b_generating_dataset.py`)
 
-To view the created project documentation, open the `index.html` from the `/docs/src` directory in your browser.
+The script sums up the building profiles to the heat load of the district and adds the drifts:
+* **Expansion:** New buildings are all connected at the same time.
+* **Refurbishment:** Buildings are refurbished one by one, with a gradual transition of 25 or 41 days depending on the construction year. Older buildings are selected more often.
+* **Night setback:** Buildings change to a heating schedule with night setback one by one.
+
+The severity sets the share of affected buildings: 25 % (`l`), 50 % (`m`) or 100 % (`h`). All changes start in 2021.
+Buildings and change points are drawn at random with a fixed seed for each realization. For expansion and refurbishment, the month of a change is weighted with the hours worked in building construction in Germany (`month_weights` in `configs/dataset`).
+
+The files and columns are described in the README of the published DHDrift dataset.
 
 ## Configuration management with Hydra
 
-This project template uses the open-source configuration management tool [Hydra](https://hydra.cc/). It offers structured and
-hierarchical parameter setting in `.yaml` files, parameter pre-setting of configuration groups in the directory
-structure and logging capabilities. Parameter- and multirun settings can be directly overwritten and defined from the CLI.
+This project uses the open-source configuration management tool [Hydra](https://hydra.cc/). 
+Configurations are set in the `configs` directory. 
+Parameters can also be overwritten from the CLI, for example to generate only two realizations for each scenario and severity:
 
-Configurations are set in the `main.yaml` file in the `/configs` directory.
+```bash
+poetry run python _01b_generating_dataset.py dataset.n_runs=2
+```
 
-Logging is automated and configurations are saved on each run to the `/logs` directory.
+The dataset script uses the weather data of the latest weather run. 
+To use another run, set its `experiment_id`:
+
+```bash
+poetry run python _01b_generating_dataset.py weather_run=2026-12-30_10-46-06
+```
+
+Logging is automated and configurations are saved on each run to the `logs` directory.
+
+## Known issues of version 1.0.0
+
+This repository recreates the DHDrift dataset version 1.0.0. 
+The following issues are known:
+
+* **Radiation:** DWD provides radiation in J/cm², but the values are labeled as W/m². `direct_rad_w_m2` contains global instead of direct radiation. All radiation values from 2020 to 2022 are imputed.
+* **Heat load timestamps:** Heat load data, building profiles, drift labels and drift metadata contain CET values (UTC+1) labeled as UTC. Subtract one hour to correct them. The temperature timestamps are correctly aligned as UTC.
+* **Solar and internal gains:** The heat demand of all years is calculated with the solar and internal gains carried over from 2020.
+* **Thermal mass:** The temperature of the thermal mass is reset at the start of each simulated year.
+* **Occupants:** Refurbished buildings can have other occupants than the original buildings, so refurbishment drifts also contain changes in hot water demand and internal gains.
+* **Calendar:** Occupancy profiles repeat every 365 days, weekdays shift from year to year influencing hot water profiles. Daylight saving time is not considered.
+
+## Citation
+
+If you use the DHDrift dataset, please cite the dataset:
+
+* Derzsi, K., Klingebiel, J., & Müller, D. (2026). DHDrift: District heating concept drift benchmark (Version 1.0.0) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.18128257
+
+## License and data sources
+
+The MIT License in `LICENSE` applies to the source code, configurations and documentation of this repository.
+It does not apply to the data. 
+The following data is subject to its own license and attribution requirements:
+
+* **Building profiles and generated dataset:** The profiles in `data/_00_raw` and the generated DHDrift dataset are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+* **Weather data:** Data basis: Deutscher Wetterdienst (DWD), Climate Data Center, station 15000, retrieved in June 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); missing values imputed and format changed. A new download is subject to the [terms of use of DWD](https://www.dwd.de/copyright) at that time.
+* **Construction statistics:** Data source: Statistisches Bundesamt (Destatis), Genesis-Online, table 44111-0004, 2009–2024, retrieved in June 2025; [Data licence by-2-0](https://www.govdata.de/dl-de/by-2-0); own calculation.
