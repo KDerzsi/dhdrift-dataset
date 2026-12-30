@@ -1,0 +1,44 @@
+experiment_id: ${now:%Y-%m-%d_%H-%M-%S}
+
+hydra:
+  run:
+    dir: ../logs/${hydra.job.name}/${experiment_id}
+  sweep:
+    dir: ../logs/${hydra.job.name}/${experiment_id}
+    subdir: ${hydra.job.num}_${hydra.job.override_dirname}
+
+
+# General settings
+random_seed: 42
+n_runs: 100  # Number of variations to generate
+years: 5
+start_timestamp: "2020-01-01 00:00:00+00:00"
+end_timestamp: "2024-12-31 00:00:00+00:00"
+time_resolution: "h"
+
+# Data aggregation
+use_total_demand: true  # Sum DHW and heating
+save_metadata: true
+
+# Data paths
+data:
+  input_dir: ../data/heat/input
+  output_dir: ../data/heat/output
+  meta_dir: ../data/heat/input/meta
+
+  # Subfolder names
+  initial_dir: initial
+  initial_retrofit_dir: initial_retrofit
+  initial_nightsetback_dir: initial_nightsetback
+  expansion_dir: expansion
+
+  expansion_retrofit_dir: expansion_retrofit  # For future use
+
+output_subdir: null
+
+defaults:
+  - _self_
+  - drift: expansion
+  - feature_engineering: temp_specific
+  - noise: gaussian_ns_h
+  - override hydra/job_logging: custom

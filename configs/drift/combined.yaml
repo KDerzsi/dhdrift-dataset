@@ -1,0 +1,44 @@
+# Combined refurbishment and expansion scenario
+scenario_type: combined
+
+# Refurbishment settings
+refurb_percentage: 0.3
+refurb_simultaneous_change: false # Control refurbishment timing
+
+# Nightsetback settings
+nightsetback:
+  apply: true
+  percentage: 0.3
+  simultaneous_change: false
+
+# Expansion settings
+expansion_percentage: 0.5  # Percentage of available expansion buildings to add
+expansion_simultaneous_change: true # Control expansion timing
+
+# Transition settings (for refurbishment)
+transition:
+  type: sigmoid
+  # Map different refurbishment durations for different building age classes
+  days_map:
+    - year: 1918
+      duration: 25
+    - year: 1948
+      duration: 41
+  # Fallback duration for buildings whose construction year is not in the map
+  default_days: 30
+
+
+# Monthly weights (apply to both refurbishment and expansion)
+month_weights:
+  1: 0.0566  # Januar
+  2: 0.0643  # Februar
+  3: 0.0849  # März
+  4: 0.0886  # April
+  5: 0.0885  # Mai
+  6: 0.0916  # Juni
+  7: 0.0946  # Juli
+  8: 0.0853  # August
+  9: 0.0945  # September
+  10: 0.0946 # Oktober
+  11: 0.0937 # November
+  12: 0.0628 # Dezember

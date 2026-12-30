@@ -1,0 +1,58 @@
+version: 1
+formatters:
+  simple:
+    format: '%(asctime)s | %(levelname)s | %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+  detailed:
+    format: '%(asctime)s | %(levelname)s | %(name)s | %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: simple
+    stream: ext://sys.stdout
+    level: INFO
+
+  file:
+    class: logging.FileHandler
+    formatter: detailed
+    filename: ${hydra.runtime.output_dir}/full.log
+    mode: w
+    level: DEBUG
+
+  info_file:
+    class: logging.FileHandler
+    formatter: simple
+    filename: ${hydra.runtime.output_dir}/info.log
+    mode: w
+    level: INFO
+
+  debug_file:
+    class: logging.FileHandler
+    formatter: detailed
+    filename: ${hydra.runtime.output_dir}/debug.log
+    mode: w
+    level: DEBUG
+
+loggers:
+  utils.data_loader:
+    level: DEBUG
+    handlers: [ console, file, info_file, debug_file ]
+    propagate: false
+
+  utils.drift_generator:
+    level: DEBUG
+    handlers: [ console, file, info_file, debug_file ]
+    propagate: false
+
+  utils.drift_transitions:
+    level: DEBUG
+    handlers: [ console, file, info_file, debug_file ]
+    propagate: false
+
+root:
+  level: INFO
+  handlers: [console, file, info_file]
+
+disable_existing_loggers: false

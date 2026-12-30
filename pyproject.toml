@@ -1,0 +1,22 @@
+[tool.poetry]
+name = "dhdrift-dataset"
+version = "1.0.0"
+description = ""
+authors = ["Kai Csaba Derzsi <kai.derzsi@rwth-aachen.de>"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.11"
+notebook = "^7.0.2"
+hydra-core = "^1.3.2"
+wetterdienst = "^0.109.0"
+pandas = "^2.3.0"
+scikit-learn = "^1.7.0"
+matplotlib = "^3.10.3"
+pyproj = "^3.7.1"
+seaborn = "^0.13.2"
+openpyxl = "^3.1.5"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

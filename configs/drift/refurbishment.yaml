@@ -1,0 +1,35 @@
+# Refurbishment scenario configuration
+scenario_type: refurbishment
+
+# Percentage of buildings to refurbish
+percentage: 0.3
+
+# Apply all refurbishments at a single, randomized timestep (default: false)
+simultaneous_change: false
+
+# Transition settings
+transition:
+  type: sigmoid  # linear or sigmoid
+  # Map different refurbishment durations for different building age classes
+  days_map:
+    - year: 1918
+      duration: 25
+    - year: 1948
+      duration: 41
+  # Fallback duration for buildings whose construction year is not in the map
+  default_days: 30
+
+# Monthly weights for change injection (higher in summer)
+month_weights:
+  1: 0.0566  # Januar
+  2: 0.0643  # Februar
+  3: 0.0849  # März
+  4: 0.0886  # April
+  5: 0.0885  # Mai
+  6: 0.0916  # Juni
+  7: 0.0946  # Juli
+  8: 0.0853  # August
+  9: 0.0945  # September
+  10: 0.0946 # Oktober
+  11: 0.0937 # November
+  12: 0.0628 # Dezember
