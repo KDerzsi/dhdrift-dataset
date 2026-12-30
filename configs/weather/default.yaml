@@ -1,0 +1,62 @@
+# Weather data of the DHDrift dataset, version 1.0.0
+station:
+  id: "15000"
+  name: Aachen-Orsbach
+  longitude: 6.02
+  latitude: 50.8
+  height: 231.03
+
+# false: download the data from DWD, true: use the stored download of June 2025
+use_stored_download: false
+stored_download: dwd_15000_2020-01-01_2024-12-31.csv
+
+# Hourly DWD datasets to download
+datasets:
+  - cloudiness
+  - dew_point
+  - moisture
+  - precipitation
+  - pressure
+  - solar
+  - wind
+
+# DWD parameters and their names in the TRY format. The order of the entries is the
+# order of the features in the Random Forest and has an effect on the imputed values.
+columns:
+  temperature_air_mean_2m: t
+  pressure_air_site: p
+  wind_direction: WR
+  wind_speed: WG
+  cloud_cover_total: N
+  humidity: RF
+  precipitation_height: RR
+  radiation_global: B
+  radiation_sky_short_wave_diffuse: D
+  radiation_sky_long_wave: A
+  # Additional features without a counterpart in the TRY format
+  temperature_dew_point_mean_2m: temperature_dew_point_mean_2m
+  precipitation_form: precipitation_form
+  precipitation_index: precipitation_index
+  pressure_air_sea_level: pressure_air_sea_level
+  sunshine_duration: sunshine_duration
+  humidity_absolute: humidity_absolute
+  pressure_vapor: pressure_vapor
+  temperature_wet_mean_2m: temperature_wet_mean_2m
+  sun_zenith_angle: sun_zenith_angle
+
+# Random Forest imputation of missing values
+imputation:
+  n_estimators: 100
+  n_neighbors: 5  # KNN imputation of missing values in the features
+  min_training_samples: 50
+  random_state: 42
+
+# Validation of the imputation with measured values that are removed on purpose.
+# It is only logged and doubles the run time, but does not change the result.
+holdout_validation:
+  apply: true
+  fraction: 0.1
+  max_samples: 200
+
+# Creation date in the header of weather.txt
+creation_date: June 2025

@@ -28,29 +28,6 @@ handlers:
     mode: w
     level: INFO
 
-  debug_file:
-    class: logging.FileHandler
-    formatter: detailed
-    filename: ${hydra.runtime.output_dir}/debug.log
-    mode: w
-    level: DEBUG
-
-loggers:
-  utils.data_loader:
-    level: DEBUG
-    handlers: [ console, file, info_file, debug_file ]
-    propagate: false
-
-  utils.drift_generator:
-    level: DEBUG
-    handlers: [ console, file, info_file, debug_file ]
-    propagate: false
-
-  utils.drift_transitions:
-    level: DEBUG
-    handlers: [ console, file, info_file, debug_file ]
-    propagate: false
-
 root:
   level: INFO
   handlers: [console, file, info_file]
